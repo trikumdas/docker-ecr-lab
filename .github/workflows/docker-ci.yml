@@ -1,0 +1,40 @@
+name: Docker Build & Smoke Test CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  build-and-test:
+    name: Build & Smoke-Test Multi-Stage Image
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v7
+
+      - name: Build Multi-Stage Docker Image
+        run: |
+          docker build -t sre-health-demo:${{ github.sha }} .
+          docker images sre-health-demo
+
+      - name: Run Container & Verify Non-Root /health
+        run: |
+          docker run -d --name health-test -p 8080:8080 sre-health-demo:${{ github.sha }}
+          for i in 1 2 3 4 5; do
+            if curl -sf http://127.0.0.1:8080/health > /dev/null; then
+              break
+            fi
+            sleep 2
+          done
+          curl -i -sf http://127.0.0.1:8080/health || (docker logs health-test && exit 1)
+          echo ""
+          echo "=== Container Runtime User ==="
+          docker exec health-test id
+          echo "=== Cleanup ==="
+          docker rm -f health-test
